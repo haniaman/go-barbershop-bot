@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/joho/godotenv"
 	"log"
 	"os"
 
@@ -8,6 +9,10 @@ import (
 )
 
 func main() {
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		log.Fatal("Не удалось прочитать файл .env")
+	}
+
 	token := os.Getenv("BOT_TOKEN")
 	if token == "" {
 		log.Fatal("Не найден BOT_TOKEN")
