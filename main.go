@@ -37,8 +37,8 @@ func main() {
 		log.Fatal("Не удалось подключиться к PostgreSQL. Проверь DATABASE_URL.")
 	}
 
-	if err := db.AutoMigrate(&User{}); err != nil {
-		log.Fatalf("Не удалось подготовить таблицу users: %v", err)
+	if err := db.AutoMigrate(&User{}, &Service{}); err != nil {
+		log.Fatalf("Не удалось создать таблицы: %v", err)
 	}
 
 	bot, err := tgbotapi.NewBotAPI(token)
@@ -73,7 +73,7 @@ func main() {
 				replyText = "Не удалось зарегистрироваться. Попробуй /start ещё раз."
 			}
 
-		case "admin":
+		case "admin", "service_add", "services":
 			var user User
 			err := db.Where("telegram_id = ?", message.From.ID).Take(&user).Error
 
@@ -84,7 +84,14 @@ func main() {
 				log.Printf("Не удалось проверить роль: %v", err)
 				replyText = "Не удалось проверить доступ. Попробуй позже."
 			case user.Role == "admin":
-				replyText = "Панель администратора. Здесь будет управление услугами и окнами."
+				switch message.Command() {
+				case "admin":
+					replyText = "Панель администратора\n/service_add — добавить услугу\n/services — список услуг"
+				case "service_add":
+					replyText = addService(db, message.CommandArguments())
+				case "services":
+					replyText = listServices(db)
+				}
 			default:
 				replyText = "Эта команда доступна только администратору."
 			}
