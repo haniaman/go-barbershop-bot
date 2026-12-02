@@ -1,12 +1,21 @@
 package main
 
 import (
+	"errors"
 	"github.com/joho/godotenv"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"log"
 	"os"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
+
+type User struct {
+	TelegramID int64  `gorm:"primaryKey;autoIncrement:false"`
+	Role       string `gorm:"not null;default:client;check:users_role_check,role IN ('client','admin')"`
+}
 
 func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
@@ -16,6 +25,20 @@ func main() {
 	token := os.Getenv("BOT_TOKEN")
 	if token == "" {
 		log.Fatal("Не найден BOT_TOKEN")
+	}
+
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("Не найден DATABASE_URL в файле .env")
+	}
+
+	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
+	if err != nil {
+		log.Fatal("Не удалось подключиться к PostgreSQL. Проверь DATABASE_URL.")
+	}
+
+	if err := db.AutoMigrate(&User{}); err != nil {
+		log.Fatalf("Не удалось подготовить таблицу users: %v", err)
 	}
 
 	bot, err := tgbotapi.NewBotAPI(token)
@@ -30,11 +53,47 @@ func main() {
 
 	for update := range bot.GetUpdatesChan(config) {
 		message := update.Message
-		if message == nil || message.Command() != "start" {
+		if message == nil || message.From == nil || message.Chat.Type != "private" {
 			continue
 		}
 
-		reply := tgbotapi.NewMessage(message.Chat.ID, "Привет! Это бот для записи в барбершоп.")
+		var replyText string
+
+		switch message.Command() {
+		case "start":
+			user := User{
+				TelegramID: message.From.ID,
+				Role:       "client",
+			}
+
+			replyText = "Привет! Это бот для записи в барбершоп."
+			err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&user).Error
+			if err != nil {
+				log.Printf("Не удалось сохранить пользователя: %v", err)
+				replyText = "Не удалось зарегистрироваться. Попробуй /start ещё раз."
+			}
+
+		case "admin":
+			var user User
+			err := db.Where("telegram_id = ?", message.From.ID).Take(&user).Error
+
+			switch {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				replyText = "Сначала отправь /start."
+			case err != nil:
+				log.Printf("Не удалось проверить роль: %v", err)
+				replyText = "Не удалось проверить доступ. Попробуй позже."
+			case user.Role == "admin":
+				replyText = "Панель администратора. Здесь будет управление услугами и окнами."
+			default:
+				replyText = "Эта команда доступна только администратору."
+			}
+
+		default:
+			continue
+		}
+
+		reply := tgbotapi.NewMessage(message.Chat.ID, replyText)
 		if _, err := bot.Send(reply); err != nil {
 			log.Print("Не удалось отправить ответ")
 		}
