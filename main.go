@@ -66,13 +66,32 @@ func main() {
 				Role:       "client",
 			}
 
-			replyText = "Привет! Это бот для записи в барбершоп."
+			replyText = "Привет! Это бот для записи в барбершоп.\n\n/available — свободные окна\n/book НОМЕР — записаться\n/my_bookings — мои записи\n/cancel НОМЕР — отменить запись"
 			err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&user).Error
 			if err != nil {
 				log.Printf("Не удалось сохранить пользователя: %v", err)
 				replyText = "Не удалось зарегистрироваться. Попробуй /start ещё раз."
 			}
-
+		case "available", "book", "my_bookings", "cancel":
+			var user User
+			err := db.Where("telegram_id = ?", message.From.ID).Take(&user).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				replyText = "Сначала отправь /start."
+			} else if err != nil {
+				log.Printf("Не удалось проверить пользователя: %v", err)
+				replyText = "Не удалось проверить пользователя. Попробуй позже."
+			} else {
+				switch message.Command() {
+				case "available":
+					replyText = listBookingSlots(db.Where("client_id IS NULL"), "Свободных окон пока нет.")
+				case "book":
+					replyText = bookSlot(db, user.TelegramID, message.CommandArguments())
+				case "my_bookings":
+					replyText = listBookingSlots(db.Where("client_id = ?", user.TelegramID), "У тебя пока нет предстоящих записей.")
+				case "cancel":
+					replyText = cancelBooking(db, user.TelegramID, message.CommandArguments())
+				}
+			}
 		case "admin", "service_add", "services", "service_edit", "service_delete", "slot_add", "slots", "slot_edit", "slot_delete":
 			var user User
 			err := db.Where("telegram_id = ?", message.From.ID).Take(&user).Error
