@@ -32,12 +32,12 @@ func main() {
 		log.Fatal("Не найден DATABASE_URL в файле .env")
 	}
 
-	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{TranslateError: true})
 	if err != nil {
 		log.Fatal("Не удалось подключиться к PostgreSQL. Проверь DATABASE_URL.")
 	}
 
-	if err := db.AutoMigrate(&User{}, &Service{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Service{}, &Slot{}); err != nil {
 		log.Fatalf("Не удалось создать таблицы: %v", err)
 	}
 
@@ -73,7 +73,7 @@ func main() {
 				replyText = "Не удалось зарегистрироваться. Попробуй /start ещё раз."
 			}
 
-		case "admin", "service_add", "services":
+		case "admin", "service_add", "services", "service_edit", "service_delete", "slot_add", "slots", "slot_edit", "slot_delete":
 			var user User
 			err := db.Where("telegram_id = ?", message.From.ID).Take(&user).Error
 
@@ -86,12 +86,25 @@ func main() {
 			case user.Role == "admin":
 				switch message.Command() {
 				case "admin":
-					replyText = "Панель администратора\n/service_add — добавить услугу\n/services — список услуг"
+					replyText = "Панель администратора\n/service_add — добавить услугу\n/services — список услуг\n/service_edit — изменить цену и название услуги\n/service_delete — удалить услугу\n/slot_add — добавить окно\n/slots — показать окна\n/slot_edit — изменить окно\n/slot_delete — удалить окно"
 				case "service_add":
 					replyText = addService(db, message.CommandArguments())
 				case "services":
 					replyText = listServices(db)
+				case "service_edit":
+					replyText = editService(db, message.CommandArguments())
+				case "service_delete":
+					replyText = deleteService(db, message.CommandArguments())
+				case "slot_add":
+					replyText = addSlot(db, message.CommandArguments())
+				case "slots":
+					replyText = listSlots(db)
+				case "slot_edit":
+					replyText = editSlot(db, message.CommandArguments())
+				case "slot_delete":
+					replyText = deleteSlot(db, message.CommandArguments())
 				}
+
 			default:
 				replyText = "Эта команда доступна только администратору."
 			}
